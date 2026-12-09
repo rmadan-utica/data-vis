@@ -5,11 +5,14 @@ import pandas as pd
 from IPython.display import HTML
 from google.colab import output
 
-# --- JS Error Reporting ---
+# --- Python JS Error Callback ---
 def _report_js_error(message):
-    print(f"JavaScript Error: {message}")
+    print(f"[JS Console Error] {message}")
 
-output.register_callback('report_js_error', _report_js_error)
+try:
+    output.register_callback('report_js_error', _report_js_error)
+except Exception as e:
+    pass
 
 # --- Prep Literacy Data ---
 try:
@@ -27,14 +30,14 @@ try:
     worst['drop'] = -worst['change_pts']
     worst = worst.reset_index()
     lit_json = worst[['Entity', 'change_pts', 'drop', 'first_year', 'last_year']].to_json(orient='records')
-except Exception as e:
-    lit_json = "[]"
+try_except_error_fallback = "[]"
+if 'lit_json' not in locals() or not lit_json:
+    lit_json = try_except_error_fallback
 
 # --- Prep Virginia Data (Geographical Points) ---
 try:
     va_df = pd.read_csv('/content/V1 - Data Centers.csv')
     va_df = va_df[va_df['state'].astype(str).str.upper() == 'VA']
-    # Filter out records with invalid coords for geographical mapping
     va_df = va_df[va_df['lat'].notna() & va_df['long'].notna()]
     va_points = []
     for idx, row in va_df.iterrows():
@@ -56,9 +59,7 @@ html_code = """
 <head>
     <meta charset="utf-8">
     <title>Analytics Dashboard</title>
-    <!-- CSS for Leaflet Interactive Maps -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <!-- JavaScript Dependencies (Chart.js + Leaflet) -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <style>
@@ -257,7 +258,7 @@ html_code = """
                     opacity: 0.8,
                     fillOpacity: 0.65
                 })
-                .bindPopup(`<b>​${p.name}</b><br>County: ${p.county}<br>Status: ${p.status}`)
+                .bindPopup(`<b>${p.name}</b><br>County: ${p.county}<br>Status: ${p.status}`)
                 .addTo(map);
             });
         }
