@@ -30,9 +30,8 @@ try:
     worst['drop'] = -worst['change_pts']
     worst = worst.reset_index()
     lit_json = worst[['Entity', 'change_pts', 'drop', 'first_year', 'last_year']].to_json(orient='records')
-try_except_error_fallback = "[]"
-if 'lit_json' not in locals() or not lit_json:
-    lit_json = try_except_error_fallback
+except Exception as e:
+    lit_json = "[]"
 
 # --- Prep Virginia Data (Geographical Points) ---
 try:
