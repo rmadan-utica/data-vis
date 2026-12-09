@@ -218,14 +218,16 @@
 
         vaMapInstance = L.map(mapElement).setView([37.8, -78.5], 7);
 
+
         L.tileLayer(
-            'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+            'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?key=cb1_5no3_1_b6d7d4d2a4a166540881daf1',
             {
                 attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
                 subdomains: 'abcd',
                 maxZoom: 20
             }
         ).addTo(vaMapInstance);
+
 
         vaPoints.forEach(p => {
             if (!Number.isFinite(Number(p.lat)) || !Number.isFinite(Number(p.lng))) {
