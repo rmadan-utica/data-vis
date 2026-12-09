@@ -1,0 +1,289 @@
+# @title 📊 Executive Analytics & Spatial Insights Dashboard {display-mode: "form"}
+
+import json
+import pandas as pd
+from IPython.display import HTML
+from google.colab import output
+
+# --- JS Error Reporting ---
+def _report_js_error(message):
+    print(f"JavaScript Error: {message}")
+
+output.register_callback('report_js_error', _report_js_error)
+
+# --- Prep Literacy Data ---
+try:
+    lit_df = pd.read_csv('/content/cross-country-literacy-rates.csv')
+    lit_df = lit_df[lit_df['Code'].str.fullmatch(r'[A-Z]{3}', na=False)]
+    recent = lit_df[lit_df['Year'] >= 2010].sort_values(['Entity', 'Year'])
+    last2 = recent.groupby('Entity').tail(2)
+    chg = last2.groupby('Entity').agg(
+        first_year=('Year', 'min'), last_year=('Year', 'max'),
+        first=('Literacy rate', 'first'), last=('Literacy rate', 'last'),
+        n=('Year', 'size')
+    ).query('n == 2')
+    chg['change_pts'] = chg['last'] - chg['first']
+    worst = chg.nsmallest(15, 'change_pts').sort_values('change_pts')
+    worst['drop'] = -worst['change_pts']
+    worst = worst.reset_index()
+    lit_json = worst[['Entity', 'change_pts', 'drop', 'first_year', 'last_year']].to_json(orient='records')
+except Exception as e:
+    lit_json = "[]"
+
+# --- Prep Virginia Data (Geographical Points) ---
+try:
+    va_df = pd.read_csv('/content/V1 - Data Centers.csv')
+    va_df = va_df[va_df['state'].astype(str).str.upper() == 'VA']
+    # Filter out records with invalid coords for geographical mapping
+    va_df = va_df[va_df['lat'].notna() & va_df['long'].notna()]
+    va_points = []
+    for idx, row in va_df.iterrows():
+        va_points.append({
+            'name': str(row.get('facility_name', 'Unknown Facility')),
+            'county': str(row.get('county', 'Unknown County')),
+            'status': str(row.get('status', 'Unknown Status')),
+            'lat': float(row['lat']),
+            'lng': float(row['long'])
+        })
+    va_json = json.dumps(va_points)
+except Exception as e:
+    va_json = "[]"
+
+# --- Build Inline Web Application HTML/CSS/JS ---
+html_code = """
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Analytics Dashboard</title>
+    <!-- CSS for Leaflet Interactive Maps -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <!-- JavaScript Dependencies (Chart.js + Leaflet) -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f4f6f8;
+            margin: 0;
+            padding: 20px;
+            color: #333;
+        }
+        .header {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            margin-bottom: 24px;
+        }
+        .header h1 {
+            margin: 0 0 8px 0;
+            font-size: 24px;
+            color: #16a085;
+        }
+        .header p {
+            margin: 0;
+            color: #666;
+            font-size: 14px;
+        }
+        .tab-bar {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+        .tab-btn {
+            background: #eef1f4;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            color: #555;
+            transition: all 0.2s;
+        }
+        .tab-btn.active {
+            background: #16a085;
+            color: white;
+        }
+        .tab-content {
+            display: none;
+        }
+        .tab-content.active {
+            display: block;
+        }
+        .kpi-row {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+        .kpi-card {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+            border-left: 4px solid #16a085;
+        }
+        .kpi-card h3 {
+            margin: 0 0 10px 0;
+            font-size: 14px;
+            color: #666;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .kpi-card .value {
+            font-size: 28px;
+            font-weight: bold;
+            color: #222;
+            margin: 0;
+        }
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 20px;
+            margin-bottom: 24px;
+        }
+        .card {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+            display: flex;
+            flex-direction: column;
+        }
+        .card h2 {
+            font-size: 16px;
+            margin: 0 0 15px 0;
+            color: #222;
+            border-bottom: 1px solid #eee;
+            padding-bottom: 10px;
+        }
+        .map-wrapper {
+            position: relative;
+            width: 100%;
+            height: 500px;
+            border-radius: 6px;
+            overflow: hidden;
+            border: 1px solid #ddd;
+        }
+        .canvas-wrapper {
+            position: relative;
+            flex-grow: 1;
+            min-height: 400px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1>Executive Analytics & Spatial Insights Portal</h1>
+        <p>Unified decision support dashboard: Data Infrastructure and Global Educational Changes.</p>
+    </div>
+
+    <div class="tab-bar">
+        <button class="tab-btn active" onclick="switchTab(event, 'tab-va')">🔌 Virginia Infrastructure</button>
+        <button class="tab-btn" onclick="switchTab(event, 'tab-lit')">📚 Literacy Shifts</button>
+    </div>
+
+    <!-- TAB: VA -->
+    <div id="tab-va" class="tab-content active">
+        <div class="kpi-row">
+            <div class="kpi-card" style="border-left-color: #16a085;">
+                <h3>Total Virginia Centers</h3>
+                <p class="value">466</p>
+            </div>
+            <div class="kpi-card" style="border-left-color: #8e44ad;">
+                <h3>Top Infrastructure Hub</h3>
+                <p class="value">Loudoun County</p>
+            </div>
+        </div>
+        <div class="dashboard-grid">
+            <div class="card">
+                <h2>Interactive Geographical Distribution Map</h2>
+                <div class="map-wrapper" id="vaMap"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- TAB: LITERACY -->
+    <div id="tab-lit" class="tab-content">
+        <div class="dashboard-grid">
+            <div class="card">
+                <h2>Steepest Regional Literacy Rate Drops (Percentage Points since 2010)</h2>
+                <div class="canvas-wrapper">
+                    <canvas id="chartLit"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        window.onerror = function(message) {
+            google.colab.kernel.invokeFunction('report_js_error', [message], {});
+        };
+
+        const vaPoints = VA_DATA_PLACEHOLDER;
+        const litData = LIT_DATA_PLACEHOLDER;
+
+        function switchTab(event, tabId) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+            document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+            document.getElementById(tabId).classList.add('active');
+            event.currentTarget.classList.add('active');
+
+            // Recalculate size if Leaflet was initialized in a hidden tab
+            if (tabId === 'tab-va' && window.vaMapInstance) {
+                setTimeout(() => { window.vaMapInstance.invalidateSize(); }, 200);
+            }
+        }
+
+        // --- Render VA Geographical Map ---
+        if (vaPoints.length > 0) {
+            const map = L.map('vaMap').setView([37.8, -78.5], 7);
+            window.vaMapInstance = map;
+
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+                subdomains: 'abcd',
+                maxZoom: 20
+            }).addTo(map);
+
+            vaPoints.forEach(p => {
+                L.circleMarker([p.lat, p.lng], {
+                    radius: 5,
+                    fillColor: '#16a085',
+                    color: '#fff',
+                    weight: 1,
+                    opacity: 0.8,
+                    fillOpacity: 0.65
+                })
+                .bindPopup(`<b>​${p.name}</b><br>County: ${p.county}<br>Status: ${p.status}`)
+                .addTo(map);
+            });
+        }
+
+        // --- Render Literacy Chart ---
+        if (litData.length > 0) {
+            new Chart(document.getElementById('chartLit'), {
+                type: 'bar',
+                data: {
+                    labels: litData.map(d => `${d.Entity} (${d.first_year}-${d.last_year})`),
+                    datasets: [{
+                        label: 'Decline in Percentage Points',
+                        data: litData.map(d => d.drop),
+                        backgroundColor: '#c0392b'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    indexAxis: 'y'
+                }
+            });
+        }
+    </script>
+</body>
+</html>
+""".replace('VA_DATA_PLACEHOLDER', va_json).replace('LIT_DATA_PLACEHOLDER', lit_json)
+
+display(HTML(html_code))
